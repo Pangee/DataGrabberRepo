@@ -52,7 +52,9 @@ HOW TO ADD A COUNTY  (all configuration lives in the single CONFIG dict below)
        # "base_url_details":     "https://…",    # required when is_two_step
        # "fallback_address_field": "...",        # used only when address_field is empty
        # "fallback_city_field":    "...",        # used only when city_field is empty
+       # "fallback_state_field":   "...",        # used only when state_field is empty
        # "fallback_zip_field":     "...",        # used only when zip_field is empty
+       # "where_filter":          "CO_NO=17",    # AND'd into every query (statewide layers)
    },
 
 3. Standard counties need ONLY the required keys.  Copy any existing standard
@@ -72,6 +74,11 @@ HOW TO ADD A COUNTY  (all configuration lives in the single CONFIG dict below)
    • enrich_expanded_addresses() runs when that county's data file is downloaded.
      It hard-codes Jackson field names (MAPLOT, Taxlot, St_FullAd …).
      Adapt it if you add another county with this pattern.
+
+6. Statewide / multi-county layers (Florida FDOR Cadastral, etc.):
+   • Set where_filter to the county predicate, e.g. "CO_NO=17".
+   • Every download and live query ANDs that filter in. Without it the
+     download walks every parcel on the layer.
 
 After you save the new entry the State / County dropdowns update automatically.
 The next time the app opens, a county with no finished data file is downloaded
@@ -114,12 +121,53 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlparse
 # HTTPS ArcGIS call fails and searches return zero results.  Prefer certifi
 # (include it in the build — see rebuild command in the docstring).
 # Fall back to the default context when certifi is unavailable.
+#
+# Monroe County's GIS host omits the DigiCert G2 TLS intermediate from its
+# TLS chain. Browsers fetch it via AIA; Python/certifi do not, so urlopen
+# fails until that intermediate is trusted explicitly.
+_DIGICERT_G2_TLS_RSA_SHA256_2020_CA1 = """\
+-----BEGIN CERTIFICATE-----
+MIIEyDCCA7CgAwIBAgIQDPW9BitWAvR6uFAsI8zwZjANBgkqhkiG9w0BAQsFADBh
+MQswCQYDVQQGEwJVUzEVMBMGA1UEChMMRGlnaUNlcnQgSW5jMRkwFwYDVQQLExB3
+d3cuZGlnaWNlcnQuY29tMSAwHgYDVQQDExdEaWdpQ2VydCBHbG9iYWwgUm9vdCBH
+MjAeFw0yMTAzMzAwMDAwMDBaFw0zMTAzMjkyMzU5NTlaMFkxCzAJBgNVBAYTAlVT
+MRUwEwYDVQQKEwxEaWdpQ2VydCBJbmMxMzAxBgNVBAMTKkRpZ2lDZXJ0IEdsb2Jh
+bCBHMiBUTFMgUlNBIFNIQTI1NiAyMDIwIENBMTCCASIwDQYJKoZIhvcNAQEBBQAD
+ggEPADCCAQoCggEBAMz3EGJPprtjb+2QUlbFbSd7ehJWivH0+dbn4Y+9lavyYEEV
+cNsSAPonCrVXOFt9slGTcZUOakGUWzUb+nv6u8W+JDD+Vu/E832X4xT1FE3LpxDy
+FuqrIvAxIhFhaZAmunjZlx/jfWardUSVc8is/+9dCopZQ+GssjoP80j812s3wWPc
+3kbW20X+fSP9kOhRBx5Ro1/tSUZUfyyIxfQTnJcVPAPooTncaQwywa8WV0yUR0J8
+osicfebUTVSvQpmowQTCd5zWSOTOEeAqgJnwQ3DPP3Zr0UxJqyRewg2C/Uaoq2yT
+zGJSQnWS+Jr6Xl6ysGHlHx+5fwmY6D36g39HaaECAwEAAaOCAYIwggF+MBIGA1Ud
+EwEB/wQIMAYBAf8CAQAwHQYDVR0OBBYEFHSFgMBmx9833s+9KTeqAx2+7c0XMB8G
+A1UdIwQYMBaAFE4iVCAYlebjbuYP+vq5Eu0GF485MA4GA1UdDwEB/wQEAwIBhjAd
+BgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwdgYIKwYBBQUHAQEEajBoMCQG
+CCsGAQUFBzABhhhodHRwOi8vb2NzcC5kaWdpY2VydC5jb20wQAYIKwYBBQUHMAKG
+NGh0dHA6Ly9jYWNlcnRzLmRpZ2ljZXJ0LmNvbS9EaWdpQ2VydEdsb2JhbFJvb3RH
+Mi5jcnQwQgYDVR0fBDswOTA3oDWgM4YxaHR0cDovL2NybDMuZGlnaWNlcnQuY29t
+L0RpZ2lDZXJ0R2xvYmFsUm9vdEcyLmNybDA9BgNVHSAENjA0MAsGCWCGSAGG/WwC
+ATAHBgVngQwBATAIBgZngQwBAgEwCAYGZ4EMAQICMAgGBmeBDAECAzANBgkqhkiG
+9w0BAQsFAAOCAQEAkPFwyyiXaZd8dP3A+iZ7U6utzWX9upwGnIrXWkOH7U1MVl+t
+wcW1BSAuWdH/SvWgKtiwla3JLko716f2b4gp/DA/JIS7w7d7kwcsr4drdjPtAFVS
+slme5LnQ89/nD/7d+MS5EHKBCQRfz5eeLjJ1js+aWNJXMX43AYGyZm0pGrFmCW3R
+bpD0ufovARTFXFZkAdl9h6g4U5+LXUZtXMYnhIHUfoyMo5tS58aI7Dd8KvvwVVo4
+chDYABPPTHPbqjc1qCmBaZx2vN4Ye5DUys/vZwP9BFohFrH/6j/f3IL16/RZkiMN
+JCqVJUzKoZHm1Lesh3Sz8W2jmdv51b2EQJ8HmA==
+-----END CERTIFICATE-----
+"""
+
+
 def _make_ssl_context():
     try:
         import certifi
-        return ssl.create_default_context(cafile=certifi.where())
+        ctx = ssl.create_default_context(cafile=certifi.where())
     except Exception:
-        return ssl.create_default_context()
+        ctx = ssl.create_default_context()
+    try:
+        ctx.load_verify_locations(cadata=_DIGICERT_G2_TLS_RSA_SHA256_2020_CA1)
+    except Exception:
+        pass
+    return ctx
 
 
 _SSL_CONTEXT = _make_ssl_context()
@@ -436,30 +484,76 @@ CONFIG = {
             "object_id_field": "FID",
         },
     },
+    # California - 24 of 58 counties with a public owner+address layer, alphabetical.
+    # Verified 2026-10-27 (SMITH test on every entry).
+    # Most CA counties redact owner names (Gov Code 7928.205); omitted counties
+    # are in unavailableCounties.
+    # city/state/zip fields hold only that value; combined "CITY ST ZIP" fields
+    # were removed (no field maps to two roles).
+    # El Dorado TRAKIT rejects resultRecordCount ("Pagination is not supported");
+    # downloads omit it and page by OBJECTID/FID.
+    # Several layers pad strings with trailing spaces (Marin, Solano, Inyo,
+    # Riverside, Amador, Calaveras); values are strip()'d before empty/fallback.
+    # Literal "NONE" means empty situs (Sonoma SitusFmt1, Mendocino SITUS_ADD).
+    # Monterey is a table (no geometry); queries use returnGeometry=false.
+    # Riverside is PARTIAL (SW Riverside / Temecula area). where_filter keeps
+    # PRIMARY_OWNER<>'' (~241k rows have no owner). No county-wide owner layer.
+    # Amador ADDRCITY/ADDRZIP are situs even when SITUS1 is blank and M_Street_A
+    # (mailing) is used.
+    # Tehama MailAddress1 is a C/O/trustee name on some no-situs rows; the street
+    # is MailAddress2 on those rows.
     "California": {
         "Amador County": {
             "base_url": "https://services8.arcgis.com/uzb563eo87NppqyM/arcgis/rest/services/Amador_County_Parcels/FeatureServer/0/query",
             "owner_field": "Owner_1",
             "address_field": "SITUS1",
+            "fallback_address_field": "M_Street_A",
             "city_field": "ADDRCITY",
             "state_field": "ADDRSTATE",
             "zip_field": "ADDRZIP",
             "max_record_count": 2000,
             "object_id_field": "FID",
         },
-        "Calaveras County": {
-            "base_url": "https://services.arcgis.com/0xnwbwUttaTjns4i/arcgis/rest/services/Parcels_Calaveras_County/FeatureServer/0/query",
-            "owner_field": "NAME",
-            "address_field": "SITUS1",
-            "city_field": "ADDRESS2",
-            "state_field": "SITUS2",
-            "zip_field": "ADDRESS2",
+        "Butte County": {
+            "base_url": "https://gisportal.buttecounty.net/arcgis/rest/services/Base_Layers/FeatureServer/2/query",
+            "owner_field": "Owner",
+            "address_field": "SITUS",
+            "fallback_address_field": "Owner_Add",
             "max_record_count": 2000,
-            "fallback_address_field": "ADDRESS1",
+        },
+        "Calaveras County": {
+            "base_url": "https://gisportal.calaverascounty.gov/server/rest/services/Hosted/ELECTIONS_PRECINCTS_PUBLIC/FeatureServer/1/query",
+            "owner_field": "name_owner",
+            "address_field": "situs1",
+            "max_record_count": 2000,
+            "object_id_field": "objectid_1",
+        },
+        "El Dorado County": {
+            "base_url": "https://see-eldorado.edcgov.us/arcgis/rest/services/TRAKIT/Parcel/MapServer/0/query",
+            "owner_field": "OWNER_NAME",
+            "address_field": "PRCL_ADDR",
+            "fallback_address_field": "MAIL_ADDR1",
+            "max_record_count": 1000,
             "object_id_field": "FID",
         },
+        "Inyo County": {
+            "base_url": "https://gis.inyo.gov/server/rest/services/Parcels_PublicNotification_Situs/FeatureServer/0/query",
+            "owner_field": "Owner",
+            "address_field": "ParcAdd1",
+            "city_field": "ParcCity",
+            "state_field": "ParcState",
+            "zip_field": "ParcZIP",
+            "max_record_count": 2000,
+        },
+        "Marin County": {
+            "base_url": "https://gis.marinpublic.com/arcgis/rest/services/MarinMap/GISFireViewer/MapServer/83/query",
+            "owner_field": "MailToName1",
+            "address_field": "AssessorSitusAddress",
+            "fallback_address_field": "MailLine1",
+            "max_record_count": 1000,
+        },
         "Mariposa County": {
-            "base_url": "https://services2.arcgis.com/wEula7SYiezXcdRv/ArcGIS/rest/services/Mariposa_County_GIS_TylerTech_FEATURE_SERVICE/FeatureServer/0/query",
+            "base_url": "https://services2.arcgis.com/wEula7SYiezXcdRv/arcgis/rest/services/Mariposa_County_GIS_TylerTech_FEATURE_SERVICE/FeatureServer/0/query",
             "owner_field": "OwnerFull",
             "address_field": "AddressStreet",
             "city_field": "AddressCity",
@@ -467,69 +561,701 @@ CONFIG = {
             "zip_field": "AddressZip",
             "max_record_count": 2000,
         },
+        "Mendocino County": {
+            "base_url": "https://services2.arcgis.com/iq8zYa0SRsvIFFKz/arcgis/rest/services/Mendocino_County_Parcels/FeatureServer/0/query",
+            "owner_field": "OWNER",
+            "address_field": "SITUS_ADD",
+            "fallback_address_field": "ADDRESS",
+            "city_field": "SITUS_CTY",
+            "fallback_city_field": "CITY",
+            "max_record_count": 2000,
+            "object_id_field": "FID",
+        },
+        "Monterey County": {
+            "base_url": "https://services3.arcgis.com/TD7dqBD94J0UyJbG/arcgis/rest/services/Monterey_County_Parcels/FeatureServer/1/query",
+            "owner_field": "Assessee",
+            "address_field": "F_Situs1",
+            "fallback_address_field": "A_Street",
+            "max_record_count": 2000,
+        },
+        "Placer County": {
+            "base_url": "https://services7.arcgis.com/y8bkPZiS2xXhSsGl/arcgis/rest/services/PLT_Conservation_Prioritization_Map/FeatureServer/62/query",
+            "owner_field": "Owner1",
+            "address_field": "Adr1",
+            "city_field": "City",
+            "zip_field": "Zip",
+            "max_record_count": 2000,
+            "object_id_field": "FID",
+        },
         "Riverside County": {
-            "base_url": "https://services3.arcgis.com/5H4ySekQnCDr5Bzc/arcgis/rest/services/ParcelViewer_EA/FeatureServer/0/query",
-            "owner_field": "OWNER1_LAST_NAME",
-            "address_field": "MAIL_TO_STREET",
-            "city_field": "MAIL_TO_CITY",
-            "state_field": "MAIL_TO_CITY",
-            "zip_field": "MAIL_TO_ZIP",
-            "max_record_count": 1000,
+            "base_url": "https://services3.arcgis.com/IgR6ay8jzuIj7VSF/arcgis/rest/services/TemeculaViewer_WFL1/FeatureServer/83/query",
+            "where_filter": "PRIMARY_OWNER<>''",
+            "owner_field": "PRIMARY_OWNER",
+            "address_field": "SITUS_STREET",
+            "fallback_address_field": "MAIL_STREET",
+            "city_field": "CITY",
+            "zip_field": "ZIP_CODE",
+            "max_record_count": 2000,
         },
         "San Benito County": {
             "base_url": "https://services2.arcgis.com/NjMFCzThTMQy3AJa/arcgis/rest/services/ParcelsTyler2/FeatureServer/2/query",
             "owner_field": "Owner",
             "address_field": "Situs1",
-            "city_field": "Situs2",
-            "state_field": "Situs2",
-            "zip_field": "Situs2",
+            "fallback_address_field": "MailAddres",
             "max_record_count": 1000,
             "object_id_field": "FID",
         },
-        "San Diego County": {
-            "base_url": "https://webmaps.sandiego.gov/arcgis/rest/services/GeocoderMerged/MapServer/1/query",
-            "owner_field": "OWN_ADDR1",
-            "address_field": "SITUS_STREET",
-            "city_field": "SITUS_COMMUNITY",
-            "state_field": "SITUS_COMMUNITY",
-            "zip_field": "SITUS_ZIP",
+        "San Bernardino County": {
+            "base_url": "https://services.arcgis.com/hVnyNvwbpFFPDV5j/arcgis/rest/services/SCAG_Zone_and_San_Diego_Master_Parcel_Map_WFL1/FeatureServer/6/query",
+            "owner_field": "OWNER_NAME",
+            "address_field": "OWNER_ADDR",
             "max_record_count": 2000,
-            "fallback_address_field": "SITUS_STREET",
-        },
-        "Mendocino County": {
-            "base_url": "https://services.arcgis.com/0xnwbwUttaTjns4i/ArcGIS/rest/services/MCRCD_Data/FeatureServer/0/query",
-            "owner_field": "OWNER",
-            "address_field": "SITUS_ADD",
-            "city_field": "SITUS_CTY",
-            "state_field": "STATE",
-            "zip_field": "SITUS_ZIP",
-            "max_record_count": 2000,
-            "fallback_address_field": "ADDRESS",
-            "fallback_city_field": "CITY",
-            "fallback_zip_field": "ZIP",
             "object_id_field": "FID",
+        },
+        "San Diego County": {
+            "base_url": "https://gis-public.sandiegocounty.gov/arcgis/rest/services/DPW/BASE_LAYERS20230914/MapServer/3/query",
+            "owner_field": "OWN_NAME1",
+            "address_field": "OWN_ADDR1",
+            "zip_field": "OWN_ZIP",
+            "max_record_count": 2000,
+        },
+        "San Luis Obispo County": {
+            "base_url": "https://gis.slocounty.ca.gov/arcgis/rest/services/PLN/PLN_WEB_SERVICES/MapServer/0/query",
+            "owner_field": "assessee",
+            "address_field": "address_1",
+            "city_field": "city",
+            "zip_field": "zip_code",
+            "max_record_count": 2000,
+        },
+        "San Mateo County": {
+            "base_url": "https://gis.smcgov.org/maps/rest/services/Common/ACTIVE_PARCELS_APN/FeatureServer/0/query",
+            "owner_field": "COMBINEDOWNERNAMES",
+            "address_field": "SITUS_ADDR",
+            "city_field": "SITUS_CITY",
+            "state_field": "SITUS_STATE",
+            "max_record_count": 2000,
+        },
+        "Santa Cruz County": {
+            "base_url": "https://sccgis.santacruzcountyca.gov/server/rest/services/gisweb/MapServer/28/query",
+            "owner_field": "OWNNAME",
+            "address_field": "SITEADD",
+            "fallback_address_field": "OWNERADD",
+            "city_field": "SITCITY",
+            "fallback_city_field": "OWNCITY",
+            "zip_field": "SITZIP",
+            "fallback_zip_field": "OWNZIP",
+            "max_record_count": 2000,
+        },
+        "Shasta County": {
+            "base_url": "https://gis.shastacounty.gov/arcgis/rest/services/OpenData/ParcelAssesseeSitus/FeatureServer/0/query",
+            "owner_field": "Assessee",
+            "address_field": "Situs_Address",
+            "fallback_address_field": "Assessee_Address",
+            "max_record_count": 2000,
+        },
+        "Solano County": {
+            "base_url": "https://solanocountygis.com/server/rest/services/Accela/Accela_Production/MapServer/2/query",
+            "owner_field": "assessee",
+            "address_field": "p_address",
+            "fallback_address_field": "addr1",
+            "city_field": "sitecity",
+            "fallback_city_field": "city",
+            "max_record_count": 2000,
+            "object_id_field": "objectid",
+        },
+        "Sonoma County": {
+            "base_url": "https://services3.arcgis.com/HWBSgnJp58geleBu/arcgis/rest/services/Sonoma_County_Parcels_Mailing/FeatureServer/0/query",
+            "owner_field": "CurOwnNm",
+            "address_field": "SitusFmt1",
+            "fallback_address_field": "MailStrAdr",
+            "max_record_count": 2000,
+            "object_id_field": "FID",
+        },
+        "Tehama County": {
+            "base_url": "https://nspdcwebsrv.csuchico.edu/nspdcarcsrv01/rest/services/Tehama_County/Tehama_Trakit/MapServer/2/query",
+            "owner_field": "Owner",
+            "address_field": "Situs1",
+            "fallback_address_field": ["MailAddress1", "MailAddress2"],
+            "max_record_count": 2000,
+        },
+        "Trinity County": {
+            "base_url": "https://services2.arcgis.com/32siQkg0O6da8zFF/arcgis/rest/services/Ownership_Accela/FeatureServer/0/query",
+            "owner_field": "OWNER_NAME",
+            "address_field": "ADDRESS",
+            "city_field": "CITY",
+            "zip_field": "ZIP",
+            "max_record_count": 1000,
+        },
+        "Tuolumne County": {
+            "base_url": "https://services.arcgis.com/WJrhXAhQBQVHUcIJ/arcgis/rest/services/Twain_Harte_Area_Firewise_WFL1/FeatureServer/6/query",
+            "owner_field": "owner1",
+            "address_field": "address",
+            "fallback_address_field": "MAIL_ADDR",
+            "city_field": "zip_city",
+            "zip_field": "zip_code",
+            "fallback_zip_field": "mail_zip",
+            "max_record_count": 2000,
+            "object_id_field": "FID",
+        },
+        "Yuba County": {
+            "base_url": "https://gis.yuba.org/arcgis/rest/services/Vantage_Point_Base_Map_MIL1/MapServer/14/query",
+            "owner_field": "Owner",
+            "address_field": "Situs1",
+            "fallback_address_field": "MailAddress1",
+            "max_record_count": 2000,
         },
     },
     "Florida": {
+        "Alachua County": {
+            "base_url": "https://services.arcgis.com/cNo3jpluyt69V8Ek/arcgis/rest/services/PublicParcel/FeatureServer/0/query",
+            "owner_field": "Owner_Mail_Name",
+            "address_field": "FULLADDR",
+            "fallback_address_field": "Owner_Mail_Addr2",
+            "zip_field": "POST_CODE",
+            "fallback_zip_field": "Owner_Mail_Zip",
+            "max_record_count": 2000,
+        },
+        "Baker County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Baker/BakerCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Bay County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/BayFL/BayFL_Parcels/MapServer/0/query",
+            "owner_field": "A2OWNAME",
+            "address_field": "DSITEADDR",
+            "zip_field": "DSITEZIP",
+            "fallback_zip_field": "A8MAILZIP",
+            "max_record_count": 1000,
+        },
+        "Bradford County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Bradford/BradfordCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "situs_addr",
+            "max_record_count": 1000,
+        },
+        "Brevard County": {
+            "base_url": "https://gis.brevardfl.gov/gissrv/rest/services/AccelaGIS_External_Layers_MapService/MapServer/5/query",
+            "owner_field": "OwnerOwnerName1",
+            "address_field": "OwnerStreetName",
+            "city_field": "OwnerCity",
+            "state_field": "OwnerState",
+            "zip_field": "OwnerZip5",
+            "max_record_count": 2000,
+        },
+        "Broward County": {
+            "base_url": "https://services.arcgis.com/JMAJrTsHNLrSsWf5/arcgis/rest/services/QAlertBCPA_Parcel_TaxRoll/FeatureServer/3/query",
+            "owner_field": "NAME_LINE_1",
+            "address_field": "ADDRESS_LINE_1",
+            "city_field": "CITY",
+            "state_field": "STATE",
+            "zip_field": "ZIP",
+            "max_record_count": 2000,
+            "object_id_field": "OBJECTID_1",
+        },
+        "Calhoun County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=17",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Charlotte County": {
+            "base_url": "https://agis.charlottecountyfl.gov/arcgis/rest/services/Essentials/CCGIS_Web_Layers2022/MapServer/17/query",
+            "owner_field": "ownersname",
+            "address_field": "FullPropertyAddress",
+            "fallback_address_field": "mailingaddress2",
+            "max_record_count": 1000,
+        },
+        "Citrus County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=19",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Clay County": {
+            "base_url": "https://maps.claycountygov.com/server/rest/services/Parcel/MapServer/0/query",
+            "owner_field": "Name",
+            "address_field": "Address1",
+            "city_field": "City",
+            "state_field": "StateProvince",
+            "zip_field": "MailZip",
+            "max_record_count": 200000,
+        },
+        "Collier County": {
+            "base_url": "https://gmdcmgis.colliercountyfl.gov/server/rest/services/Parcels/MapServer/0/query",
+            "owner_field": "OwnerLine1",
+            "address_field": "SiteStreetAddress",
+            "city_field": "SiteCity",
+            "fallback_city_field": "OwnerCity",
+            "zip_field": "SiteZipCode",
+            "fallback_zip_field": "OwnerZip",
+            "max_record_count": 2000,
+        },
+        "Columbia County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Columbia/ColumbiaCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "site_addr",
+            "fallback_address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "DeSoto County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/DeSoto/DeSotoCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Dixie County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=25",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Duval County": {
+            "base_url": "https://maps.coj.net/coj/rest/services/CityBiz/Parcels/MapServer/0/query",
+            "owner_field": "LNAMEOWNER",
+            "address_field": "LONGNAME",
+            "city_field": "ADDRCITY",
+            "zip_field": "ZIPCODE",
+            "max_record_count": 2000,
+        },
+        "Escambia County": {
+            "base_url": "https://gismaps.myescambia.com/arcgis/rest/services/Individual_Layers/parcels/MapServer/0/query",
+            "owner_field": "OWNER",
+            "address_field": "SITEADDR",
+            "fallback_address_field": "MAILADDRESS1",
+            "city_field": "CITY",
+            "fallback_city_field": "MAILCITY",
+            "zip_field": "ZIP",
+            "fallback_zip_field": "MAILZIP",
+            "max_record_count": 1000,
+        },
+        "Flagler County": {
+            "base_url": "https://gis.palmcoast.gov/hosting/rest/services/External/FlaglerCountyParcels/MapServer/1/query",
+            "owner_field": "file_as_name",
+            "address_field": "addr_line2",
+            "city_field": "addr_city",
+            "state_field": "addr_state",
+            "zip_field": "zip",
+            "max_record_count": 2000,
+        },
+        "Franklin County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Franklin/FranklinCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Gadsden County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=30",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "fallback_address_field": "OWN_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "fallback_zip_field": "OWN_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Gilchrist County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Gilchrist/GilchristCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Glades County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Glades/GladesCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Gulf County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Gulf/GulfCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Hamilton County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Hamilton/HamiltonCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Hardee County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=35",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Hendry County": {
+            "base_url": "https://services7.arcgis.com/8l7Qq5t0CPLAJwJK/arcgis/rest/services/Permitting_Basemap/FeatureServer/0/query",
+            "owner_field": "ONAME",
+            "address_field": "LOCAD",
+            "fallback_address_field": "mailing_addr",
+            "max_record_count": 2000,
+        },
+        "Hernando County": {
+            "base_url": "https://services2.arcgis.com/x5zvhhxfUuRDntRe/arcgis/rest/services/Parcels/FeatureServer/0/query",
+            "owner_field": "OWNER_NAME",
+            "address_field": "SITUS_ADDRESS",
+            "fallback_address_field": "MAIL_ADDR1",
+            "city_field": "SITUS_CITY",
+            "fallback_city_field": "MAIL_CITY",
+            "zip_field": "SITUS_ZIP5",
+            "fallback_zip_field": "MAIL_POSTALCODE",
+            "max_record_count": 2000,
+        },
+        "Highlands County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Highlands/HighlandsCounty_Thematic2/MapServer/10/query",
+            "owner_field": "owner_name",
+            "address_field": "site_addr",
+            "fallback_address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Hillsborough County": {
+            "base_url": "https://gis.hcpafl.org/arcgis/rest/services/Webmaps/HillsboroughFL_WebParcels/MapServer/0/query",
+            "owner_field": "Owner1",
+            "address_field": "StreetLabel",
+            "city_field": "SiteCity",
+            "zip_field": "SiteZip",
+            "max_record_count": 1000,
+        },
+        "Holmes County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/HolmesFL/HolmesFL_Parcels/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "site_addr",
+            "fallback_address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Indian River County": {
+            "base_url": "https://gisportal.ircgov.com/server3/rest/services/IRCPA/Parcels_MS/MapServer/0/query",
+            "owner_field": "OWNER_NAME",
+            "address_field": "SITE_ADDR",
+            "city_field": "AD_CITY",
+            "zip_field": "AD_ZIP",
+            "max_record_count": 1000,
+        },
+        "Jackson County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Jackson/JacksonCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Jefferson County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=43",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Lafayette County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Lafayette/LafayetteCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Lake County": {
+            "base_url": "https://gis.lakecountyfl.gov/lakegis/rest/services/PropertyAppraiser/FieldMap/MapServer/0/query",
+            "owner_field": "OwnerName",
+            "address_field": "PropertyAddress",
+            "fallback_address_field": "OwnerAddress",
+            "max_record_count": 1000,
+        },
+        "Lee County": {
+            "base_url": "https://services2.arcgis.com/LvWGAAhHwbCJ2GMP/arcgis/rest/services/Lee_County_Parcels/FeatureServer/0/query",
+            "owner_field": "O_NAME",
+            "address_field": "SITEADDR",
+            "fallback_address_field": "O_ADDR1",
+            "city_field": "SITECITY",
+            "fallback_city_field": "O_CITY",
+            "zip_field": "SITEZIP",
+            "fallback_zip_field": "O_ZIP",
+            "max_record_count": 2000,
+        },
+        "Leon County": {
+            "base_url": "https://intervector.leoncountyfl.gov/intervector/rest/services/MapServices/TLC_OverlayParNALPublic_D_WM/MapServer/0/query",
+            "owner_field": "OWNER1",
+            "address_field": "SITEADDR",
+            "fallback_address_field": "ADDR1",
+            "max_record_count": 300000,
+            "object_id_field": "OBJECTID_1",
+        },
+        "Levy County": {
+            "base_url": "https://services9.arcgis.com/HA2KU8bk1U192W6z/arcgis/rest/services/Parcels/FeatureServer/0/query",
+            "owner_field": "Name",
+            "address_field": "Addr",
+            "city_field": "City",
+            "state_field": "State",
+            "zip_field": "Zip",
+            "max_record_count": 2000,
+            "object_id_field": "FID",
+        },
+        "Liberty County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=49",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "fallback_address_field": "OWN_ADDR1",
+            "city_field": "PHY_CITY",
+            "fallback_city_field": "OWN_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "fallback_zip_field": "OWN_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Madison County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=50",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "city_field": "PHY_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Manatee County": {
+            "base_url": "https://gis.manateepao.gov/arcgis/rest/services/Website/WebLayers/MapServer/0/query",
+            "owner_field": "PAR_OWNER_NAME1",
+            "address_field": "SITUS_ADDRESS",
+            "city_field": "SITUS_POSTAL_CITY",
+            "state_field": "SITUS_STATE",
+            "zip_field": "SITUS_POSTAL_ZIP",
+            "max_record_count": 2000,
+        },
+        "Marion County": {
+            "base_url": "https://gis.marionfl.org/public/rest/services/General/Parcels/MapServer/0/query",
+            "owner_field": "NAME",
+            "address_field": "SITUS_1",
+            "fallback_address_field": "ADD_1",
+            "max_record_count": 2500,
+        },
+        "Martin County": {
+            "base_url": "https://geoweb.martin.fl.us/arcgis/rest/services/Administrative_Areas/base_map/MapServer/10/query",
+            "owner_field": "OWNER",
+            "address_field": "MAIL_ADDRESS",
+            "city_field": "MAIL_CITY",
+            "state_field": "MAIL_STATE",
+            "zip_field": "MAIL_ZIP",
+            "max_record_count": 5000,
+        },
+        "Miami-Dade County": {
+            "base_url": "https://gisweb.miamidade.gov/arcgis/rest/services/MD_LandInformation/MapServer/24/query",
+            "owner_field": "TRUE_OWNER1",
+            "address_field": "TRUE_SITE_ADDR",
+            "fallback_address_field": "TRUE_MAILING_ADDR1",
+            "city_field": "TRUE_SITE_CITY",
+            "zip_field": "TRUE_SITE_ZIP_CODE",
+            "fallback_zip_field": "TRUE_MAILING_ZIP_CODE",
+            "max_record_count": 1000,
+        },
+        "Monroe County": {
+            "base_url": "https://mcgis4.monroecounty-fl.gov/public/rest/services/Parcels/MapServer/0/query",
+            "owner_field": "NAME",
+            "address_field": "LOCATION",
+            "fallback_address_field": "ADD1",
+            "max_record_count": 10000,
+        },
+        "Nassau County": {
+            "base_url": "https://maps.ncpafl.com/ncflpa_arcgis/rest/services/nassau/NassauCountyPublicTaxMap/MapServer/144/query",
+            "owner_field": "Name",
+            "address_field": "Situs_full",
+            "fallback_address_field": "Maddr_1",
+            "max_record_count": 2000,
+        },
+        "Okaloosa County": {
+            "base_url": "https://okgis.myokaloosa.com/arcgis/rest/services/Land-Ownership/Parcels_with_Addressing/MapServer/121/query",
+            "owner_field": "OWNER",
+            "address_field": "STR_ARCIMS",
+            "fallback_address_field": "ADDR1",
+            "city_field": "ZIP_CITY",
+            "fallback_city_field": "CITY",
+            "zip_field": "ZIP",
+            "fallback_zip_field": "ZIPCODE",
+            "max_record_count": 1000,
+        },
+        "Okeechobee County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Okeechobee/OkeechobeeCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Orange County": {
+            "base_url": "https://vgispublic.ocpafl.org/server/rest/services/DYNAMIC/Dynamic_Layers/MapServer/10/query",
+            "owner_field": "NAME1",
+            "address_field": "SITUS",
+            "city_field": "SITUS_CITY",
+            "fallback_city_field": "CITY",
+            "zip_field": "ZIP_SITUS",
+            "max_record_count": 1000,
+        },
+        "Osceola County": {
+            "base_url": "https://paags.property-appraiser.org/server/rest/services/FabricParcel/MapServer/0/query",
+            "owner_field": "Owners",
+            "address_field": "Situs",
+            "max_record_count": 10000,
+        },
         "Palm Beach County": {
             "base_url": "https://gis.pbcgov.org/arcgis/rest/services/Parcels/PARCEL_INFO/MapServer/4/query",
             "owner_field": "OWNER_NAME1",
             "address_field": "SITE_ADDR_STR",
-            "city_field": "CITYNAME",
-            "state_field": "STATE",
-            "zip_field": "ZIP1",
-            "max_record_count": 5000,
             "fallback_address_field": "PADDR1",
+            "city_field": "MUNICIPALITY",
             "fallback_city_field": "CITYNAME",
-            "object_id_field": "OBJECTID_1",
+            "max_record_count": 5000,
+        },
+        "Pasco County": {
+            "base_url": "https://maps.pascopa.com/arcgis/rest/services/Parcels/MapServer/3/query",
+            "owner_field": "NAD_NAME_1",
+            "address_field": "PHYS_STREET",
+            "fallback_address_field": "NAD_ADD_1",
+            "city_field": "PHYS_CITY",
+            "fallback_city_field": "NAD_CITY",
+            "state_field": "PHYS_STATE",
+            "fallback_state_field": "NAD_STATE",
+            "zip_field": "PHYS_ZIP",
+            "fallback_zip_field": "NAD_ZIP",
+            "max_record_count": 1000,
+        },
+        "Pinellas County": {
+            "base_url": "https://egis.pinellas.gov/gis/rest/services/PublicWebGIS/Parcels/MapServer/1/query",
+            "owner_field": "OWNER1",
+            "address_field": "SITE_ADDRESS",
+            "fallback_address_field": "OWNADD_1",
+            "city_field": "SITE_CITY",
+            "fallback_city_field": "OWNCITY",
+            "state_field": "SITE_STATE",
+            "fallback_state_field": "OWNSTATE",
+            "zip_field": "SITE_ZIP",
+            "fallback_zip_field": "OWNZIP",
+            "max_record_count": 1000,
+        },
+        "Polk County": {
+            "base_url": "https://gis.polkfl.gov/server/rest/services/Map_Property_Appraiser/FeatureServer/1/query",
+            "owner_field": "NAME",
+            "address_field": "MAIL_ADDR_1",
+            "zip_field": "MAIL_ZIP",
+            "max_record_count": 2000,
+        },
+        "Putnam County": {
+            "base_url": "https://pamap.putnam-fl.gov/server/rest/services/CadastralData/MapServer/2/query",
+            "owner_field": "OWNERNME1",
+            "address_field": "SITEADDRESS",
+            "max_record_count": 1000,
+        },
+        "Santa Rosa County": {
+            "base_url": "https://cloud.santarosa.fl.gov/arcgis/rest/services/SRCAgencies/SRCAddressParcelData/MapServer/1/query",
+            "owner_field": "Owner1",
+            "address_field": "Address",
+            "fallback_address_field": "MailingAddr1",
+            "city_field": "City",
+            "zip_field": "Zipcode",
+            "max_record_count": 1800,
+            "object_id_field": "ParcelID",
+        },
+        "Sarasota County": {
+            "base_url": "https://services3.arcgis.com/icrWMv7eBkctFu1f/arcgis/rest/services/ParcelHosted/FeatureServer/0/query",
+            "owner_field": "NAME1",
+            "address_field": "FULLADDRESS",
+            "city_field": "LOCCITY",
+            "state_field": "LOCSTATE",
+            "zip_field": "LOCZIP",
+            "max_record_count": 2000,
+        },
+        "Seminole County": {
+            "base_url": "https://gis.scpafl.org/server/rest/services/features/ext_parcels_building_sales/MapServer/31/query",
+            "owner_field": "OwnerName",
+            "address_field": "PrimaryAddress",
+            "fallback_address_field": "MailingAddress",
+            "max_record_count": 2000,
+        },
+        "St. Johns County": {
+            "base_url": "https://www.gis.sjcfl.us/portal_sjcgis/rest/services/Parcel/MapServer/0/query",
+            "owner_field": "PRP_NAME",
+            "address_field": "PRP_ADDR",
+            "max_record_count": 1000,
+        },
+        "St. Lucie County": {
+            "base_url": "https://slcgis.stlucieco.gov/hosting/rest/services/Property/ParcelsPublic/MapServer/0/query",
+            "owner_field": "Owner1",
+            "address_field": "SiteAddress",
+            "max_record_count": 2000,
+        },
+        "Sumter County": {
+            "base_url": "https://gisweb.sumtercountyfl.gov/sumtergis/rest/services/Public/Cityworks_Base/MapServer/1/query",
+            "owner_field": "Owners_Nam",
+            "address_field": "Physical_A",
+            "city_field": "Physical_C",
+            "fallback_city_field": "City",
+            "zip_field": "Physical_Z",
+            "fallback_zip_field": "Zip_4",
+            "max_record_count": 1000,
+        },
+        "Suwannee County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Suwannee/SuwanneeCounty_Basemap_214/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Taylor County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=72",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "fallback_address_field": "OWN_ADDR1",
+            "city_field": "PHY_CITY",
+            "fallback_city_field": "OWN_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "fallback_zip_field": "OWN_ZIPCD",
+            "max_record_count": 2000,
+        },
+        "Union County": {
+            "base_url": "https://services9.arcgis.com/Gh9awoU677aKree0/arcgis/rest/services/Florida_Statewide_Cadastral/FeatureServer/0/query",
+            "where_filter": "CO_NO=73",
+            "owner_field": "OWN_NAME",
+            "address_field": "PHY_ADDR1",
+            "fallback_address_field": "OWN_ADDR1",
+            "city_field": "PHY_CITY",
+            "fallback_city_field": "OWN_CITY",
+            "zip_field": "PHY_ZIPCD",
+            "max_record_count": 2000,
         },
         "Volusia County": {
             "base_url": "https://maps5.vcgov.org/arcgis/rest/services/Basemap/MapServer/6/query",
             "owner_field": ["OWNER1", "OWNER2"],
-            "address_field": "SITUS_ADDR",
-            "city_field": "CITY",
-            "state_field": "STATE",
-            "zip_field": "ZIP",
+            "address_field": "ADDRFULL",
+            "fallback_address_field": "MAILADDR1",
+            "city_field": "CITYNAME",
+            "zip_field": "ZIP1",
+            "max_record_count": 1000,
+        },
+        "Wakulla County": {
+            "base_url": "https://gis2.cama.io/arcgis/rest/services/Wakulla/WakullaCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "site_addr",
+            "fallback_address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Walton County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Walton/WaltonCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
+            "max_record_count": 1000,
+        },
+        "Washington County": {
+            "base_url": "https://gis12.cama.io/arcgis/rest/services/Washington/WashingtonCounty_Basemap/MapServer/0/query",
+            "owner_field": "owner_name",
+            "address_field": "owner_addr",
             "max_record_count": 1000,
         },
     },
@@ -555,52 +1281,35 @@ unavailableCounties = {
         "Colusa County",
         "Contra Costa County",
         "Del Norte County",
-        "El Dorado County",
         "Fresno County",
         "Glenn County",
         "Humboldt County",
         "Imperial County",
-        "Inyo County",
         "Kern County",
         "Kings County",
         "Lake County",
+        "Lassen County",
         "Los Angeles County",
         "Madera County",
-        "Marin County",
         "Merced County",
         "Modoc County",
         "Mono County",
-        "Monterey County",
         "Napa County",
         "Nevada County",
         "Orange County",
-        "Placer County",
         "Plumas County",
         "Sacramento County",
-        "San Bernardino County",
         "San Francisco County",
         "San Joaquin County",
-        "San Luis Obispo County",
-        "San Mateo County",
         "Santa Barbara County",
         "Santa Clara County",
-        "Santa Cruz County",
-        "Shasta County",
         "Sierra County",
         "Siskiyou County",
-        "Solano County",
-        "Sonoma County",
         "Stanislaus County",
         "Sutter County",
-        "Tehama County",
-        "Trinity County",
         "Tulare County",
-        "Tuolumne County",
         "Ventura County",
         "Yolo County",
-        "Yuba County",
-        "Butte County",
-        "Lassen County",
     ],
     "Florida": [
         # add any unavailable counties here
@@ -850,6 +1559,22 @@ def on_county_change(*_):
     note_offline_selection()
 
 
+def _combine_where(*parts):
+    """AND ArcGIS WHERE pieces. Empty and 1=1 pieces are skipped."""
+    clauses = []
+    for part in parts:
+        if part is None:
+            continue
+        text = str(part).strip()
+        if not text or text == "1=1":
+            continue
+        if len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+            clauses.append(text)
+        else:
+            clauses.append(f"({text})")
+    return " AND ".join(clauses) if clauses else "1=1"
+
+
 def build_where_clause(name_input, address_input, cfg):
     """Build ArcGIS WHERE. Uses UPPER() for case-insensitive matching."""
     conditions = []
@@ -882,7 +1607,8 @@ def build_where_clause(name_input, address_input, cfg):
                 if part:
                     conditions.append(f"UPPER({addr_field}) LIKE '%{part}%'")
 
-    return " AND ".join(conditions) if conditions else "1=1"
+    core = " AND ".join(conditions) if conditions else "1=1"
+    return _combine_where((cfg or {}).get("where_filter"), core)
 
 
 # ── Special handlers (only touch these when adding non-standard counties) ──
@@ -942,7 +1668,7 @@ def fetch_paginated(base_url, where, page_size=2000, object_id_field="OBJECTID",
         full_url = f"{base_url}?{query}"
         req = urllib.request.Request(full_url, headers={"User-Agent": "Mozilla/5.0"})
         try:
-            with _urlopen(req, timeout=20) as response:
+            with _urlopen(req, timeout=60) as response:
                 data = _parse_arcgis_json(response.read())
             if data.get("error"):
                 break
@@ -1530,6 +2256,10 @@ def _parcel_columns(feature, cfg):
         owner_fields = [owner_fields]
     owner = "\n".join(_field_text(attrs, field).upper() for field in owner_fields)
     raw_address = _field_text(attrs, cfg.get("address_field"))
+    if not raw_address:
+        raw_address, _used = _pick_street_value(
+            (field, _field_text(attrs, field)) for field in _fallback_address_fields(cfg)
+        )
     if cfg.get("is_two_step"):
         house = attrs.get("house_number")
         house_number = "" if house is None else str(house).strip()
@@ -2212,20 +2942,60 @@ def _query_json(base_url, params, timeout=60):
     """POST a layer query. Esri documents returnIdsOnly as the way to list every
     object id, then objectIds to fetch those records in maxRecordCount-sized groups.
     POST keeps a large id list from overflowing the URL. GET is the fallback for
-    servers that reject POST, which is how the old search called these layers."""
+    servers that reject POST, which is how the old search called these layers.
+    Statewide layers (Florida FDOR) sometimes time out once, then succeed."""
     body = urlencode(params, quote_via=quote).encode("utf-8")
     post = urllib.request.Request(base_url, data=body, headers={"User-Agent": "Mozilla/5.0"})
-    try:
+    last_error = None
+    for attempt in range(2):
         try:
-            return _read_query(post, timeout)
+            try:
+                return _read_query(post, timeout)
+            except CountyQueryError:
+                raise
+            except CountyDownloadError:
+                query = urlencode(params, quote_via=quote)
+                get = urllib.request.Request(
+                    f"{base_url}?{query}", headers={"User-Agent": "Mozilla/5.0"}
+                )
+                return _read_query(get, timeout)
         except CountyQueryError:
             raise
-        except CountyDownloadError:
-            query = urlencode(params, quote_via=quote)
-            get = urllib.request.Request(f"{base_url}?{query}", headers={"User-Agent": "Mozilla/5.0"})
-            return _read_query(get, timeout)
-    finally:
-        _polite_pause()
+        except CountyDownloadError as exc:
+            last_error = exc
+            if attempt == 0:
+                time.sleep(0.75)
+                continue
+            raise
+        finally:
+            _polite_pause()
+    raise last_error
+
+
+_omit_result_record_count = set()
+
+
+def _paged_query_json(base_url, params, page_size, timeout=60):
+    """Same as _query_json, with resultRecordCount unless the layer rejects it.
+
+    El Dorado TRAKIT answers "Pagination is not supported" when that parameter
+    is present. After one such error, later pages for that URL omit it and
+    walk by object id instead.
+    """
+    payload = dict(params)
+    if base_url not in _omit_result_record_count:
+        payload["resultRecordCount"] = page_size
+    try:
+        return _query_json(base_url, payload, timeout)
+    except CountyQueryError as exc:
+        if (
+            base_url not in _omit_result_record_count
+            and "pagination is not supported" in str(exc).lower()
+        ):
+            _omit_result_record_count.add(base_url)
+            payload.pop("resultRecordCount", None)
+            return _query_json(base_url, payload, timeout)
+        raise
 
 
 def _as_int_id(value):
@@ -2266,11 +3036,11 @@ def _feature_object_id(feature, field):
     return None
 
 
-def _layer_count(base_url):
+def _layer_count(base_url, where="1=1"):
     """Esri's returnCountOnly count. None when this service does not provide one."""
     try:
         payload = _query_json(base_url, {
-            "where": "1=1",
+            "where": where or "1=1",
             "returnCountOnly": "true",
             "f": "pjson",
         })
@@ -2337,7 +3107,7 @@ def _fields_including_oid(out_fields, object_id_field):
     return text + "," + str(object_id_field)
 
 
-def _page_object_ids(base_url, page_size, field, expected=None):
+def _page_object_ids(base_url, page_size, field, expected=None, where="1=1"):
     """Read every object id in object-id order.
 
     The next page is `{field} > lastMax`, not resultOffset. A short page therefore
@@ -2347,15 +3117,14 @@ def _page_object_ids(base_url, page_size, field, expected=None):
     seen = set()
     last = None
     while True:
-        where = "1=1" if last is None else f"{field} > {last}"
-        payload = _query_json(base_url, {
-            "where": where,
+        page_where = _combine_where(where, None if last is None else f"{field} > {last}")
+        payload = _paged_query_json(base_url, {
+            "where": page_where,
             "returnIdsOnly": "true",
             "returnGeometry": "false",
             "orderByFields": f"{field} ASC",
-            "resultRecordCount": page_size,
             "f": "pjson",
-        })
+        }, page_size)
         raw = payload.get("objectIds") if isinstance(payload, dict) else None
         if not isinstance(raw, list):
             raise CountyDownloadError("The county database did not return an object id list")
@@ -2384,12 +3153,13 @@ def _page_object_ids(base_url, page_size, field, expected=None):
     return collected
 
 
-def _collect_object_ids(base_url, page_size, object_id_field):
+def _collect_object_ids(base_url, page_size, object_id_field, where="1=1"):
     """Esri documents returnIdsOnly as the complete id list. A capped list is
     discarded and read again in order so the cap cannot drop ids in the middle."""
-    expected = _layer_count(base_url)
+    layer_where = where or "1=1"
+    expected = _layer_count(base_url, layer_where)
     payload = _query_json(base_url, {
-        "where": "1=1",
+        "where": layer_where,
         "returnIdsOnly": "true",
         "returnGeometry": "false",
         "f": "pjson",
@@ -2401,7 +3171,7 @@ def _collect_object_ids(base_url, page_size, object_id_field):
     if not isinstance(raw, list):
         raise CountyDownloadError("The county database did not return an object id list")
     if _transfer_limit(payload) is True:
-        ids = _page_object_ids(base_url, page_size, field, expected)
+        ids = _page_object_ids(base_url, page_size, field, expected, layer_where)
     else:
         ids = _dedupe_ids(raw)
     if expected is not None and len(ids) != expected:
@@ -2459,7 +3229,7 @@ def _features_for_ids(base_url, ids, out_fields, object_id_field):
     return [found[item] for item in ids]
 
 
-def _iter_feature_keyset(base_url, page_size, object_id_field, out_fields):
+def _iter_feature_keyset(base_url, page_size, object_id_field, out_fields, where="1=1"):
     """Page features with `objectId > last` when the id list itself is unavailable.
 
     resultOffset is not used. A short page is continued when exceededTransferLimit
@@ -2469,17 +3239,19 @@ def _iter_feature_keyset(base_url, page_size, object_id_field, out_fields):
     seen = set()
     last = None
     total = 0
-    expected = _layer_count(base_url)
+    layer_where = where or "1=1"
+    expected = _layer_count(base_url, layer_where)
     while True:
-        where = "1=1" if last is None else f"{object_id_field} > {last}"
-        payload = _query_json(base_url, {
-            "where": where,
+        page_where = _combine_where(
+            layer_where, None if last is None else f"{object_id_field} > {last}"
+        )
+        payload = _paged_query_json(base_url, {
+            "where": page_where,
             "outFields": fields,
             "returnGeometry": "false",
             "orderByFields": f"{object_id_field} ASC",
-            "resultRecordCount": page_size,
             "f": "pjson",
-        })
+        }, page_size)
         batch = payload.get("features") or []
         if not batch:
             if _transfer_limit(payload) is True:
@@ -2512,16 +3284,19 @@ def _iter_feature_keyset(base_url, page_size, object_id_field, out_fields):
         )
 
 
-def iter_layer_batches(base_url, page_size, object_id_field, out_fields="*"):
-    """Yield every feature for where=1=1. Every object id is fetched. A download
+def iter_layer_batches(base_url, page_size, object_id_field, out_fields="*", where="1=1"):
+    """Yield every feature matching where. Every object id is fetched. A download
     that cannot account for each id raises instead of saving a short file."""
     page_size = max(1, int(page_size or 2000))
+    layer_where = where or "1=1"
     try:
-        ids, field = _collect_object_ids(base_url, page_size, object_id_field)
+        ids, field = _collect_object_ids(base_url, page_size, object_id_field, layer_where)
     except CountyQueryError:
         raise
     except CountyDownloadError:
-        yield from _iter_feature_keyset(base_url, page_size, object_id_field, out_fields)
+        yield from _iter_feature_keyset(
+            base_url, page_size, object_id_field, out_fields, layer_where
+        )
         return
 
     if not ids:
@@ -2568,6 +3343,7 @@ def _attach_deschutes_owners(owners, details):
 
 def iter_county_batches(cfg):
     page = cfg.get("max_record_count", 2000)
+    layer_where = _combine_where((cfg or {}).get("where_filter"))
     if cfg.get("is_two_step"):
         owners = []
         for batch in iter_layer_batches(cfg["base_url_owners"], page, "objectid", "map_taxlot,name"):
@@ -2580,11 +3356,11 @@ def iter_county_batches(cfg):
     oid = cfg.get("object_id_field", "OBJECTID")
     if cfg.get("supports_expanded"):
         features = []
-        for batch in iter_layer_batches(cfg["base_url"], page, oid, "*"):
+        for batch in iter_layer_batches(cfg["base_url"], page, oid, "*", layer_where):
             features.extend(batch)
         yield enrich_expanded_addresses(features, cfg)
         return
-    yield from iter_layer_batches(cfg["base_url"], page, oid, "*")
+    yield from iter_layer_batches(cfg["base_url"], page, oid, "*", layer_where)
 
 
 def download_county_file(cfg, path, polite=False):
@@ -2632,10 +3408,27 @@ def leave_download_unfinished(path):
 def _field_text(attrs, field):
     if not field:
         return ""
-    value = attrs.get(field)
-    if value is None:
-        return ""
-    return str(value)
+    return _clean_field(attrs.get(field)) or ""
+
+
+def _fallback_address_fields(cfg):
+    raw = (cfg or {}).get("fallback_address_field")
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple)):
+        return [name for name in raw if name]
+    return [raw]
+
+
+def _pick_street_value(candidates):
+    """Prefer a value that looks like a street (has a digit)."""
+    found = [(field, val) for field, val in candidates if val]
+    if not found:
+        return "", None
+    for field, val in found:
+        if re.search(r"\d", val):
+            return val, field
+    return found[0][1], found[0][0]
 
 
 def _deschutes_address_match(attrs, address):
@@ -3436,7 +4229,7 @@ def _show_pinned_message(text, notes, search_id):
     stop_loading(search_id)
 
 
-def _build_name_search_url(base_url, owner_field):
+def _build_name_search_url(base_url, owner_field, where_filter=None):
     """ArcGIS query URL for a name-only search with INSERTNAME placeholder.
 
     Encoding matches the form browsers/ArcGIS expect: spaces as %20 (not +),
@@ -3446,7 +4239,7 @@ def _build_name_search_url(base_url, owner_field):
     fields = owner_field if isinstance(owner_field, list) else [owner_field]
     # Match the manual form: FIELD LIKE '%INSERTNAME%'  (optionally OR'd)
     conditions = " OR ".join(f"{f} LIKE '%INSERTNAME%'" for f in fields)
-    where_enc = quote(conditions, safe="")
+    where_enc = quote(_combine_where(where_filter, conditions), safe="")
     return (
         f"{base_url}?where={where_enc}"
         f"&outFields=*&returnGeometry=false&f=pjson"
@@ -3507,7 +4300,9 @@ def _append_county_search_links(state, counties, link_index):
         cfg = CONFIG[state][cname]
         if cfg.get("is_two_step"):
             append_output(f"{cname} — Owners layer:\n")
-            url = _build_name_search_url(cfg["base_url_owners"], cfg["owner_field"])
+            url = _build_name_search_url(
+                cfg["base_url_owners"], cfg["owner_field"], cfg.get("where_filter")
+            )
             _insert_clickable_url(url, "link_owners", link_index)
             link_index += 1
             append_output(f"\n{cname} — Details layer:\n")
@@ -3517,7 +4312,9 @@ def _append_county_search_links(state, counties, link_index):
             append_output("\n")
         else:
             append_output(f"{cname}:\n")
-            url = _build_name_search_url(cfg["base_url"], cfg["owner_field"])
+            url = _build_name_search_url(
+                cfg["base_url"], cfg["owner_field"], cfg.get("where_filter")
+            )
             _insert_clickable_url(url, "link", link_index)
             link_index += 1
             append_output("\n")
@@ -4379,7 +5176,9 @@ def _clean_field(val):
     if val is None:
         return None
     text = str(val).strip()
-    return text if text else None
+    if not text or text.upper() == "NONE":
+        return None
+    return text
 
 
 def _clean_zip(val):
@@ -4502,6 +5301,9 @@ def resolve_display_location(attr, cfg, display_addr, addr_val, is_mailing, home
         showed_db_state = bool(state_val)
         if not state_val and cfg.get("state_field"):
             state_val = take(cfg["state_field"])
+            showed_db_state = bool(state_val)
+        if not state_val and cfg.get("fallback_state_field"):
+            state_val = take(cfg["fallback_state_field"])
             showed_db_state = bool(state_val)
         if not state_val:
             state_val = home_ab
@@ -4636,11 +5438,14 @@ def display_result(feature, index, cfg, county_label=None, hold_state=False, res
         if not addr_val and attr.get("EXPANDED_ADDRESS"):
             display_addr = "SITEADD"
             addr_val = _clean_field(attr.get("EXPANDED_ADDRESS"))
-        if not addr_val and cfg.get("fallback_address_field"):
-            fallback = _clean_field(attr.get(cfg["fallback_address_field"]))
+        if not addr_val:
+            fallback, fb_field = _pick_street_value(
+                (field, _clean_field(attr.get(field)))
+                for field in _fallback_address_fields(cfg)
+            )
             if fallback:
                 addr_val = fallback
-                display_addr = cfg["fallback_address_field"]
+                display_addr = fb_field
                 used_fallback_address = True
 
         is_mailing_address = used_fallback_address or ("MAIL" in (display_addr or "").upper())
