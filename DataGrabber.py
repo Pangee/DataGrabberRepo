@@ -81,6 +81,9 @@ HOW TO ADD A COUNTY  (all configuration lives in the single CONFIG dict below)
      download walks every parcel on the layer.
 
 After you save the new entry the State / County dropdowns update automatically.
+The County menu lists CONFIG counties for that state, plus Statewide. Counties
+in unavailableCounties are omitted even if a leftover data file is still on
+disk; those files are deleted on the next launch.
 The next time the app opens, a county with no finished data file is downloaded
 before searches are allowed.  If that county's server is down, the results
 window says so and that county cannot be searched.
@@ -484,36 +487,9 @@ CONFIG = {
             "object_id_field": "FID",
         },
     },
-    # California - 24 of 58 counties with a public owner+address layer, alphabetical.
-    # Verified 2026-10-27 (SMITH test on every entry).
-    # Most CA counties redact owner names (Gov Code 7928.205); omitted counties
-    # are in unavailableCounties.
-    # city/state/zip fields hold only that value; combined "CITY ST ZIP" fields
-    # were removed (no field maps to two roles).
-    # El Dorado TRAKIT rejects resultRecordCount ("Pagination is not supported");
-    # downloads omit it and page by OBJECTID/FID.
-    # Several layers pad strings with trailing spaces (Marin, Solano, Inyo,
-    # Riverside, Amador, Calaveras); values are strip()'d before empty/fallback.
-    # Literal "NONE" means empty situs (Sonoma SitusFmt1, Mendocino SITUS_ADD).
-    # Monterey is a table (no geometry); queries use returnGeometry=false.
-    # Riverside is PARTIAL (SW Riverside / Temecula area). where_filter keeps
-    # PRIMARY_OWNER<>'' (~241k rows have no owner). No county-wide owner layer.
-    # Amador ADDRCITY/ADDRZIP are situs even when SITUS1 is blank and M_Street_A
-    # (mailing) is used.
-    # Tehama MailAddress1 is a C/O/trustee name on some no-situs rows; the street
-    # is MailAddress2 on those rows.
+    # California - 15 of 58 counties with a public owner+address layer, alphabetical.
+    # Counties removed from CONFIG are listed in unavailableCounties.
     "California": {
-        "Amador County": {
-            "base_url": "https://services8.arcgis.com/uzb563eo87NppqyM/arcgis/rest/services/Amador_County_Parcels/FeatureServer/0/query",
-            "owner_field": "Owner_1",
-            "address_field": "SITUS1",
-            "fallback_address_field": "M_Street_A",
-            "city_field": "ADDRCITY",
-            "state_field": "ADDRSTATE",
-            "zip_field": "ADDRZIP",
-            "max_record_count": 2000,
-            "object_id_field": "FID",
-        },
         "Butte County": {
             "base_url": "https://gisportal.buttecounty.net/arcgis/rest/services/Base_Layers/FeatureServer/2/query",
             "owner_field": "Owner",
@@ -561,55 +537,12 @@ CONFIG = {
             "zip_field": "AddressZip",
             "max_record_count": 2000,
         },
-        "Mendocino County": {
-            "base_url": "https://services2.arcgis.com/iq8zYa0SRsvIFFKz/arcgis/rest/services/Mendocino_County_Parcels/FeatureServer/0/query",
-            "owner_field": "OWNER",
-            "address_field": "SITUS_ADD",
-            "fallback_address_field": "ADDRESS",
-            "city_field": "SITUS_CTY",
-            "fallback_city_field": "CITY",
-            "max_record_count": 2000,
-            "object_id_field": "FID",
-        },
-        "Monterey County": {
-            "base_url": "https://services3.arcgis.com/TD7dqBD94J0UyJbG/arcgis/rest/services/Monterey_County_Parcels/FeatureServer/1/query",
-            "owner_field": "Assessee",
-            "address_field": "F_Situs1",
-            "fallback_address_field": "A_Street",
-            "max_record_count": 2000,
-        },
-        "Placer County": {
-            "base_url": "https://services7.arcgis.com/y8bkPZiS2xXhSsGl/arcgis/rest/services/PLT_Conservation_Prioritization_Map/FeatureServer/62/query",
-            "owner_field": "Owner1",
-            "address_field": "Adr1",
-            "city_field": "City",
-            "zip_field": "Zip",
-            "max_record_count": 2000,
-            "object_id_field": "FID",
-        },
-        "Riverside County": {
-            "base_url": "https://services3.arcgis.com/IgR6ay8jzuIj7VSF/arcgis/rest/services/TemeculaViewer_WFL1/FeatureServer/83/query",
-            "where_filter": "PRIMARY_OWNER<>''",
-            "owner_field": "PRIMARY_OWNER",
-            "address_field": "SITUS_STREET",
-            "fallback_address_field": "MAIL_STREET",
-            "city_field": "CITY",
-            "zip_field": "ZIP_CODE",
-            "max_record_count": 2000,
-        },
         "San Benito County": {
             "base_url": "https://services2.arcgis.com/NjMFCzThTMQy3AJa/arcgis/rest/services/ParcelsTyler2/FeatureServer/2/query",
             "owner_field": "Owner",
             "address_field": "Situs1",
             "fallback_address_field": "MailAddres",
             "max_record_count": 1000,
-            "object_id_field": "FID",
-        },
-        "San Bernardino County": {
-            "base_url": "https://services.arcgis.com/hVnyNvwbpFFPDV5j/arcgis/rest/services/SCAG_Zone_and_San_Diego_Master_Parcel_Map_WFL1/FeatureServer/6/query",
-            "owner_field": "OWNER_NAME",
-            "address_field": "OWNER_ADDR",
-            "max_record_count": 2000,
             "object_id_field": "FID",
         },
         "San Diego County": {
@@ -663,39 +596,12 @@ CONFIG = {
             "max_record_count": 2000,
             "object_id_field": "objectid",
         },
-        "Sonoma County": {
-            "base_url": "https://services3.arcgis.com/HWBSgnJp58geleBu/arcgis/rest/services/Sonoma_County_Parcels_Mailing/FeatureServer/0/query",
-            "owner_field": "CurOwnNm",
-            "address_field": "SitusFmt1",
-            "fallback_address_field": "MailStrAdr",
-            "max_record_count": 2000,
-            "object_id_field": "FID",
-        },
         "Tehama County": {
             "base_url": "https://nspdcwebsrv.csuchico.edu/nspdcarcsrv01/rest/services/Tehama_County/Tehama_Trakit/MapServer/2/query",
             "owner_field": "Owner",
             "address_field": "Situs1",
             "fallback_address_field": ["MailAddress1", "MailAddress2"],
             "max_record_count": 2000,
-        },
-        "Trinity County": {
-            "base_url": "https://services2.arcgis.com/32siQkg0O6da8zFF/arcgis/rest/services/Ownership_Accela/FeatureServer/0/query",
-            "owner_field": "OWNER_NAME",
-            "address_field": "ADDRESS",
-            "city_field": "CITY",
-            "zip_field": "ZIP",
-            "max_record_count": 1000,
-        },
-        "Tuolumne County": {
-            "base_url": "https://services.arcgis.com/WJrhXAhQBQVHUcIJ/arcgis/rest/services/Twain_Harte_Area_Firewise_WFL1/FeatureServer/6/query",
-            "owner_field": "owner1",
-            "address_field": "address",
-            "fallback_address_field": "MAIL_ADDR",
-            "city_field": "zip_city",
-            "zip_field": "zip_code",
-            "fallback_zip_field": "mail_zip",
-            "max_record_count": 2000,
-            "object_id_field": "FID",
         },
         "Yuba County": {
             "base_url": "https://gis.yuba.org/arcgis/rest/services/Vantage_Point_Base_Map_MIL1/MapServer/14/query",
@@ -1278,6 +1184,7 @@ unavailableCounties = {
     "California": [
         "Alameda County",
         "Alpine County",
+        "Amador County",
         "Colusa County",
         "Contra Costa County",
         "Del Norte County",
@@ -1291,28 +1198,36 @@ unavailableCounties = {
         "Lassen County",
         "Los Angeles County",
         "Madera County",
+        "Mendocino County",
         "Merced County",
         "Modoc County",
         "Mono County",
+        "Monterey County",
         "Napa County",
         "Nevada County",
         "Orange County",
+        "Placer County",
         "Plumas County",
+        "Riverside County",
         "Sacramento County",
+        "San Bernardino County",
         "San Francisco County",
         "San Joaquin County",
         "Santa Barbara County",
         "Santa Clara County",
         "Sierra County",
         "Siskiyou County",
+        "Sonoma County",
         "Stanislaus County",
         "Sutter County",
+        "Trinity County",
         "Tulare County",
+        "Tuolumne County",
         "Ventura County",
         "Yolo County",
     ],
     "Florida": [
-        # add any unavailable counties here
+        # No counties here are unavailable
     ],
 }
 
@@ -1508,6 +1423,8 @@ def get_cfg():
     county = county_var.get()
     if state == COUNTRYWIDE or county == "Statewide" or not county:
         return None
+    if county not in configured_counties(state):
+        return None
     return CONFIG[state][county]
 
 
@@ -1532,7 +1449,7 @@ def update_county_dropdown(*_):
         else:
             county_var.set("")
         return
-    counties = list(CONFIG[selected].keys()) + ["Statewide"]
+    counties = configured_counties(selected) + ["Statewide"]
     county_dropdown.set_values(counties)
     first = counties[0]
     # The new state's first county can share a name with the old selection.
@@ -2106,9 +2023,15 @@ def _prune_empty_dirs(directory):
             pass
 
 
+def configured_counties(state):
+    """Searchable CONFIG counties for a state. Unavailable names are omitted."""
+    blocked = set(unavailableCounties.get(state, []))
+    return [county for county in CONFIG.get(state, {}) if county not in blocked]
+
+
 def iter_implemented_counties():
-    for state, counties in CONFIG.items():
-        for county in counties:
+    for state in CONFIG:
+        for county in configured_counties(state):
             yield state, county
 
 
@@ -2462,6 +2385,42 @@ def delete_unfinished_files(directory):
         else:
             unfinished = False
         if not unfinished:
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    _prune_empty_dirs(directory)
+
+
+def delete_unconfigured_county_files(directory):
+    """Remove county files that are not a searchable CONFIG county.
+
+    Counties moved to unavailableCounties, leftover names, and files that do
+    not match CONFIG are deleted so the dropdown cannot be confused with the
+    taxlots_current folder.
+    """
+    directory = Path(directory)
+    if not directory.is_dir():
+        return
+    allowed = {
+        county_file_name(state, county)
+        for state, county in iter_implemented_counties()
+    }
+    for path in list(directory.rglob("*")):
+        if not path.is_file():
+            continue
+        name = path.name
+        if path.suffix not in {".sqlite", ".py"} and not name.endswith(
+            (".replacing", "-journal", "-wal", "-shm")
+        ):
+            continue
+        stem = _county_filename_stem(name)
+        if stem.endswith(".py"):
+            stem = stem[: -len(".py")] + ".sqlite"
+        elif not stem.endswith(".sqlite"):
+            stem = stem + ".sqlite"
+        if stem in allowed:
             continue
         try:
             path.unlink()
@@ -4260,7 +4219,7 @@ def _insert_clickable_url(url, tag_prefix, index):
 
 def _state_implementation_lines(state, include_state_name=True):
     """Implemented-count and unavailable-county lines for a state's link list."""
-    searchable = list(CONFIG[state].keys())
+    searchable = configured_counties(state)
     unavail = [c for c in unavailableCounties.get(state, []) if c]
     n_implemented = len(searchable) + len(unavail)
     n_max = maxCountyCount.get(state)
@@ -4568,8 +4527,9 @@ def search_name():
                 ready_counties = []
                 overflow = False
 
-                for st, counties in CONFIG.items():
-                    for cname, cfg in counties.items():
+                for st in CONFIG:
+                    for cname in configured_counties(st):
+                        cfg = CONFIG[st][cname]
                         if not still_current():
                             return
                         root.after(
@@ -4611,8 +4571,8 @@ def search_name():
                 n_zero = sum(1 for key in ready_counties if key not in county_counts)
                 county_hits = [
                     (st, cname, county_counts[(st, cname)])
-                    for st, counties in CONFIG.items()
-                    for cname in counties
+                    for st in CONFIG
+                    for cname in configured_counties(st)
                     if (st, cname) in county_counts
                 ]
                 hit_states = len({st for st, _cname, _cnt in county_hits})
@@ -4656,7 +4616,7 @@ def search_name():
 
             # ── Statewide search ──────────────────────────────────────────
             if county == "Statewide":
-                county_names = list(CONFIG[state].keys())
+                county_names = configured_counties(state)
                 all_results = []          # list of (county_name, feature, cfg)
                 county_counts = {}
                 missing_counties = []
@@ -6171,6 +6131,7 @@ def begin_data_services():
                 except OSError:
                     pass
             relocate_county_files(current_data_dir())
+            delete_unconfigured_county_files(current_data_dir())
             delete_unfinished_files(current_data_dir())
             clear_directory(update_data_dir())
             for state, county in iter_implemented_counties():
@@ -6826,9 +6787,9 @@ def build_gui():
     tk.Label(dropdown_frame, text="County:", font=("Arial", 12)).pack(
         side="left", padx=(0, 5), anchor="n",
     )
-    county_var = tk.StringVar(value=list(CONFIG["Oregon"].keys())[0])
+    county_var = tk.StringVar(value=configured_counties("Oregon")[0])
     county_dropdown = ChoiceMenu(
-        dropdown_frame, county_var, list(CONFIG["Oregon"].keys()) + ["Statewide"], 25,
+        dropdown_frame, county_var, configured_counties("Oregon") + ["Statewide"], 25,
     )
     county_dropdown.pack(side="left", pady=(_DROPDOWN_Y_NUDGE, 0), anchor="n")
 
@@ -6880,7 +6841,7 @@ def build_gui():
     state_var.trace_add("write", update_county_dropdown)
     county_var.trace_add("write", on_county_change)
 
-    root.after(0, lambda: (state_var.set("Oregon"), county_var.set(list(CONFIG["Oregon"].keys())[0])))
+    root.after(0, lambda: (state_var.set("Oregon"), county_var.set(configured_counties("Oregon")[0])))
     root.after(50, position_loading)
     root.after(50, fit_status_wrap)
     root.bind("<Configure>", fit_status_wrap, add="+")
